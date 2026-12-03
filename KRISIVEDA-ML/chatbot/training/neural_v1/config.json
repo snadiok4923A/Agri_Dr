@@ -1,0 +1,49 @@
+{
+  "experiment": "krisiveda_neural_retriever_v1",
+  "description": "Shared-weight hashing dual encoder for bilingual question -> knowledge-chunk retrieval, trained from random initialisation on 176 bilingual QA rows.",
+  "seed": 42,
+  "device": "cuda",
+  "data": {
+    "train": "data/datasets/v1/train.jsonl",
+    "validation": "data/datasets/v1/validation.jsonl",
+    "test": "data/datasets/v1/test.jsonl",
+    "chunks": "data/datasets/knowledge_chunks.jsonl",
+    "split_manifest": "data/datasets/v1/split_manifest.json"
+  },
+  "tokenizer": {
+    "normalization": "NFC",
+    "case_fold": true,
+    "ngram_range": [2, 3, 4],
+    "num_buckets": 4096,
+    "hash": "blake2b-64",
+    "max_query_tokens": 128,
+    "max_chunk_tokens": 512
+  },
+  "model": {
+    "embedding_dim": 128,
+    "hidden_dim": 128,
+    "dropout": 0.1,
+    "padding_idx": 0,
+    "output_normalization": "l2",
+    "shared_weights": true
+  },
+  "training": {
+    "batch_size": 16,
+    "max_epochs": 30,
+    "learning_rate": 0.001,
+    "weight_decay": 0.0001,
+    "temperature": 0.07,
+    "grad_clip": 1.0,
+    "early_stopping_patience": 5,
+    "eval_k": [1, 3, 5, 10],
+    "checkpoint_metric": "validation_mrr",
+    "shuffle_seed": 42
+  },
+  "evaluation": {
+    "corpus": "data/datasets/knowledge_chunks.jsonl",
+    "corpus_scope": "all 547 chunks for every split",
+    "select_on": "validation",
+    "report_on": "test"
+  },
+  "output_dir": "models/neural_retriever_v1"
+}
