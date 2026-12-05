@@ -1,8 +1,21 @@
 /**
  * cropAnalysisService — the single entry point for crop-disease analysis.
  *
- * The backend returns classification only. It does not provide treatment
- * recommendations, which must come from a separately verified source.
+ * Exactly one classifier is user-facing: `rice-disease-warmstart-v1`
+ * (15 classes, 94.40% validation accuracy, ONNX SHA-256 below). There is no
+ * model parameter and no fallback to the six-class or v3-exp20 checkpoints.
+ *
+ * Two execution methods are preserved behind one function:
+ *
+ *   localhost  prefer the local FastAPI backend when its status confirms the
+ *              exact warmstart model and threshold; otherwise the browser
+ *              ONNX Runtime Web path.
+ *   hosted     keep browser inference; the backend is used only after its
+ *              status confirms the same warmstart model.
+ *
+ * Both paths share the manifest's class order, preprocessing, 0.60
+ * uncertainty threshold and ONNX weights. An uncertain result is returned
+ * as-is and never re-run to fish for a more confident label.
  */
 
 const DEFAULT_API_BASE_URL = "https://krisiveda-ml-api.onrender.com";
@@ -17,7 +30,7 @@ const API_BASE_URL = (
         : configuredApiBaseUrl || DEFAULT_API_BASE_URL
 ).replace(/\/+$/, "");
 // Vite proxies only development V2 requests to the separate local backend.
-// Production and V1 retain the existing API URL and loopback safety guard.
+// Production retains the existing API URL and loopback safety guard.
 const V2_API_BASE_URL = import.meta.env.DEV
     ? `${import.meta.env.BASE_URL}api`
     : API_BASE_URL;
@@ -25,6 +38,14 @@ const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 // A stalled connection must surface as an error, never as an endless spinner.
 const STATUS_TIMEOUT_MS = 6000;
 const PREDICT_TIMEOUT_MS = 20000;
+
+/** The one user-facing classifier. */
+export const CROP_MODEL_VERSION = "rice-disease-warmstart-v1";
+export const CROP_MODEL_CLASSES = 15;
+export const CROP_MODEL_THRESHOLD = 0.6;
+/** Must equal public/models/<version>/manifest.json (and the backend). */
+export const CROP_MODEL_SHA256 =
+    "5593156d6da4c35132248e1aafcce6b8294e8cdf66f4255ca91db5d95c8fa12a";
 
 async function fetchWithTimeout(url, options, timeoutMs) {
     const controller = new AbortController();
@@ -40,11 +61,6 @@ export const SUPPORTED_IMAGE_TYPES = new Set([
     "image/png",
     "image/webp",
 ]);
-
-const DISEASE_ENDPOINTS = {
-    v1: "/disease/predict",
-    v2: "/disease/v2/predict",
-};
 
 export async function getDiseaseV2Status() {
     try {
@@ -68,6 +84,35 @@ export async function getDiseaseV2Status() {
     }
 }
 
+/**
+ * True only for a backend that reports the exact warmstart model.
+ * Anything else (6 classes, v3-exp20, unknown version, other threshold)
+ * is rejected so an older checkpoint can never answer a user request.
+ */
+export function isWarmstartBackendStatus(status) {
+    return (
+        status?.available === true &&
+        status.model_version === CROP_MODEL_VERSION &&
+        status.classes === CROP_MODEL_CLASSES &&
+        status.threshold === CROP_MODEL_THRESHOLD
+    );
+}
+
+function isPrediction(result) {
+    return (
+        ["ok", "uncertain"].includes(result?.status) &&
+        typeof result.confidence === "number" &&
+        Array.isArray(result.top_predictions)
+    );
+}
+
+function hasForeignModel(result) {
+    if (typeof result?.model_version === "string") {
+        return result.model_version !== CROP_MODEL_VERSION;
+    }
+    return false;
+}
+
 export function validateCropImageFile(file) {
     if (!file) return "no-image";
     if (!SUPPORTED_IMAGE_TYPES.has(file.type)) return "unsupported-file-type";
@@ -75,31 +120,32 @@ export function validateCropImageFile(file) {
     return null;
 }
 
-export async function analyzeCropImage(file, model = "v1") {
-    const invalidReason = validateCropImageFile(file);
-    if (invalidReason) return { status: "error", reason: invalidReason };
-
-    if (model === "browser-v2") {
-        try {
-            const { analyzeBrowserCropImage } =
-                await import("./browserDiseaseService");
-            return await analyzeBrowserCropImage(file);
-        } catch {
-            return { status: "error", reason: "browser-model-unavailable" };
+async function analyzeInBrowser(file) {
+    try {
+        const { analyzeBrowserCropImage } = await import(
+            "./browserDiseaseService"
+        );
+        const result = await analyzeBrowserCropImage(file);
+        // The browser service already checks the manifest, metadata and
+        // class mapping; this is a final guard on the returned version.
+        if (hasForeignModel(result)) {
+            return { status: "error", reason: "model-mismatch" };
         }
+        return result;
+    } catch {
+        return { status: "error", reason: "browser-model-unavailable" };
     }
+}
 
+async function analyzeWithBackend(file) {
     const formData = new FormData();
     formData.append("file", file);
 
     let response;
     try {
         response = await fetchWithTimeout(
-            `${model === "v2" ? V2_API_BASE_URL : API_BASE_URL}${DISEASE_ENDPOINTS[model] || DISEASE_ENDPOINTS.v1}`,
-            {
-                method: "POST",
-                body: formData,
-            },
+            `${V2_API_BASE_URL}/disease/v2/predict`,
+            { method: "POST", body: formData },
             PREDICT_TIMEOUT_MS,
         );
     } catch (error) {
@@ -119,6 +165,9 @@ export async function analyzeCropImage(file, model = "v1") {
         if (response.status === 422) {
             return { status: "error", reason: "invalid-image" };
         }
+        if (response.status === 413) {
+            return { status: "error", reason: "file-too-large" };
+        }
         return {
             status: "error",
             reason: `api-${response.status}`,
@@ -127,15 +176,58 @@ export async function analyzeCropImage(file, model = "v1") {
 
     try {
         const result = await response.json();
-        if (
-            ["ok", "uncertain"].includes(result?.status) &&
-            typeof result.confidence === "number" &&
-            Array.isArray(result.top_predictions)
-        ) {
+        if (isPrediction(result)) {
+            if (hasForeignModel(result)) {
+                return { status: "error", reason: "model-mismatch" };
+            }
             return result;
         }
     } catch {
         // The caller receives an explicit error state below.
     }
     return { status: "error", reason: "invalid-response" };
+}
+
+/** True when the browser path produced no usable result. */
+function browserFailed(result) {
+    return !isPrediction(result);
+}
+
+/**
+ * Analyse one crop photo with the single warmstart classifier.
+ *
+ * @param {File} file image selected, captured or pasted by the user
+ * @returns {Promise<object>} ok/uncertain prediction or an explicit error
+ */
+export async function analyzeCropImage(file) {
+    const invalidReason = validateCropImageFile(file);
+    if (invalidReason) return { status: "error", reason: invalidReason };
+
+    if (import.meta.env.DEV) {
+        // Localhost: use the verified local backend when it serves warmstart;
+        // otherwise keep the existing browser implementation.
+        const status = await getDiseaseV2Status();
+        if (!isWarmstartBackendStatus(status)) {
+            return analyzeInBrowser(file);
+        }
+        const backend = await analyzeWithBackend(file);
+        if (
+            backend.status === "not_connected" ||
+            backend.reason === "model-mismatch"
+        ) {
+            return analyzeInBrowser(file);
+        }
+        return backend;
+    }
+
+    // Hosted: preserve browser inference. Backend fallback only when its
+    // status confirms the exact same warmstart model.
+    const browser = await analyzeInBrowser(file);
+    if (!browserFailed(browser)) return browser;
+
+    const status = await getDiseaseV2Status();
+    if (!isWarmstartBackendStatus(status)) return browser;
+
+    const backend = await analyzeWithBackend(file);
+    return isPrediction(backend) ? backend : browser;
 }

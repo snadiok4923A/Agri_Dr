@@ -1,4 +1,4 @@
-"""Lazy, read-only ONNX service for the 15-class Experiment A model.
+"""Lazy, read-only ONNX service for the 15-class warmstart model.
 
 This module is deliberately separate from :mod:`app.disease_service`, which
 serves the production 6-class model on ``/disease/predict``. Nothing here is
@@ -19,6 +19,7 @@ Rules enforced before any inference:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from dataclasses import dataclass
@@ -36,9 +37,14 @@ from .rice_disease_15class.preprocess import batch, load_rgb, to_model_tensor
 
 SERVICE_ROOT = Path(__file__).resolve().parent.parent
 
-#: Folder name only in responses; the absolute path never leaves the server.
+#: The single user-facing classifier. Folder name only in responses; the
+#: absolute path never leaves the server.
+MODEL_VERSION = "rice-disease-warmstart-v1"
+EXPECTED_ONNX_SHA256 = (
+    "5593156d6da4c35132248e1aafcce6b8294e8cdf66f4255ca91db5d95c8fa12a"
+)
 DEFAULT_MODEL_DIR = (
-    SERVICE_ROOT / "models" / "rice_disease_15class" / "rice-disease-15class-v3-exp20"
+    SERVICE_ROOT / "models" / "rice_disease_15class" / MODEL_VERSION
 )
 MODEL_DIR_ENV = "KRISIVEDA_DISEASE_V2_MODEL_DIR"
 
@@ -111,6 +117,14 @@ def _read_metadata(metadata_path: Path) -> tuple[str, list[str]]:
     if not isinstance(model_version, str) or not model_version.strip():
         raise DiseaseV2ModelUnavailableError("Model metadata has no model_version.")
 
+    # Refuse any other checkpoint (the 6-class model, v3-exp20, v2, ...)
+    # instead of quietly serving a different model.
+    if model_version.strip() != MODEL_VERSION:
+        raise DiseaseV2ModelUnavailableError(
+            f"Model metadata declares {model_version.strip()!r}, expected "
+            f"{MODEL_VERSION!r}."
+        )
+
     class_order = metadata.get("class_order")
     if not isinstance(class_order, list) or not all(isinstance(item, str) for item in class_order):
         raise DiseaseV2ModelUnavailableError("Model metadata has an invalid class_order.")
@@ -145,8 +159,8 @@ def load_model() -> LoadedModel:
 
     if directory.resolve() == V2_DEVELOPMENT_ROOT.resolve():
         raise DiseaseV2ModelUnavailableError(
-            "The configured directory holds the v2 development model, not Experiment A. "
-            f"Set {MODEL_DIR_ENV} to the rice-disease-15class-v3-exp20 directory."
+            "The configured directory holds the v2 development model, not "
+            f"{MODEL_VERSION}. Set {MODEL_DIR_ENV} to the warmstart directory."
         )
 
     onnx_files = sorted(directory.glob("*.onnx"))
@@ -162,6 +176,14 @@ def load_model() -> LoadedModel:
         )
 
     model_version, class_order = _read_metadata(metadata_path)
+
+    # The backend and the browser must serve byte-identical weights. Any
+    # other ONNX file (v3-exp20, v2, a re-export) is refused.
+    digest = hashlib.sha256(onnx_files[0].read_bytes()).hexdigest()
+    if digest != EXPECTED_ONNX_SHA256:
+        raise DiseaseV2ModelUnavailableError(
+            "ONNX weights do not match the pinned warmstart model."
+        )
 
     try:
         import onnxruntime as ort
@@ -221,8 +243,8 @@ def get_disease_v2_model_status() -> dict[str, Any]:
         "model_dir": loaded.model_dir,
         "production": PRODUCTION,
         "message": (
-            "15-class development model loaded. This is not the production "
-            "6-class classifier."
+            "Warmstart 15-class model loaded; the older 15-class and 6-class "
+            "checkpoints are not used."
         ),
     }
 

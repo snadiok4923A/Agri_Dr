@@ -12,6 +12,7 @@ const READY_STATUS = {
     available: true,
     classes: 15,
     model_version: "rice-disease-warmstart-v1",
+    threshold: 0.6,
     production: false,
 };
 const MESSAGES = {
@@ -31,6 +32,9 @@ const test = base.extend({
     predictionRequests: [
         async ({ page }, use) => {
             const requests = [];
+            await page.route("**" + STATUS_PATH, (route) =>
+                route.fulfill({ json: READY_STATUS }),
+            );
             await page.route(
                 /\/disease\/(?:v2\/)?predict\/?(?:\?.*)?$/,
                 (route) => {
@@ -78,7 +82,10 @@ test.use({
 
 const dashboardPaste = (page) => page.locator(".dashboard-diagnosis-paste");
 const modalPaste = (page) => page.locator(".camodal__paste");
-const picker = (page) => page.getByRole("combobox", { name: "Analysis model" });
+const picker = (page) =>
+    page.getByRole("combobox", { name: "Analysis model" });
+const expectNoModelSelector = async (page) =>
+    expect(await picker(page).count()).toBe(0);
 const dialog = (page) => page.locator(".camodal__overlay");
 const photo = (page) => page.locator(".camodal__photo");
 
@@ -257,11 +264,7 @@ async function chooseFile(page, button, image) {
 }
 
 async function selectV2(page) {
-    await expect(picker(page).locator('option[value="v2"]')).toHaveJSProperty(
-        "disabled",
-        false,
-    );
-    await picker(page).selectOption("v2");
+    await expectNoModelSelector(page);
 }
 
 async function expectPreview(
@@ -419,7 +422,7 @@ test("mocked read: Dashboard accepts PNG/JPEG/WebP without auto-predicting or re
             await dashboardPaste(page).click();
             await expectPreview(page, image);
             expect(await readCalls(page)).toBe(1);
-            await expect(picker(page)).toHaveValue(index === 0 ? "v1" : "v2");
+            await expectNoModelSelector(page);
             if (index === 0) await selectV2(page);
             expect(predictionRequests).toHaveLength(0);
             await page.locator(".camodal__close").click();
@@ -440,7 +443,7 @@ test("mocked read: modal Paste replaces the actual uploaded photo and preserves 
     await modalPaste(page).click();
     const newSrc = await expectPreview(page, replacement);
     expect(newSrc).not.toBe(oldSrc);
-    await expect(picker(page)).toHaveValue("v2");
+    await expectNoModelSelector(page);
     await expect.poll(() => revoked(page, oldSrc)).toBe(1);
     expect(await revoked(page, newSrc)).toBe(0);
     expect(predictionRequests).toHaveLength(0);
@@ -460,7 +463,7 @@ test("synthetic ClipboardEvent: images are handled only while the modal is open,
         await syntheticPaste(page, { image, text: "An image with text" }),
     ).toBe(true);
     await expectPreview(page, image);
-    await expect(picker(page)).toHaveValue("v2");
+    await expectNoModelSelector(page);
     expect(await readCalls(page)).toBe(0);
     await page.locator(".camodal__close").click();
     expect(await syntheticPaste(page, { image })).toBe(false);
@@ -564,7 +567,7 @@ test("mocked denial: blocked reads show actionable status and leave the current 
     await modalPaste(page).click();
     await expectStatus(page, MESSAGES.denied, true);
     await expect(photo(page)).toHaveAttribute("src", src);
-    await expect(picker(page)).toHaveValue("v2");
+    await expectNoModelSelector(page);
     await expect(modalPaste(page)).toBeEnabled();
     expect(await revoked(page, src)).toBe(0);
     expect(predictionRequests).toHaveLength(0);
@@ -604,7 +607,7 @@ test("mocked validation: corrupt, unsupported and over-10-MiB images cannot repl
             await expectStatus(page, message, true);
             await expect(modalPaste(page)).toBeEnabled();
             await expect(photo(page)).toHaveAttribute("src", src);
-            await expect(picker(page)).toHaveValue("v2");
+            await expectNoModelSelector(page);
             expect(await revoked(page, src)).toBe(0);
         });
     }
@@ -637,7 +640,7 @@ test("mocked deferred read: both Paste buttons expose busy/disabled state and re
     expect(await readCalls(page)).toBe(1);
     await releaseRead(page);
     await expectPreview(page, replacement);
-    await expect(picker(page)).toHaveValue("v2");
+    await expectNoModelSelector(page);
     for (const button of [dashboardPaste(page), modalPaste(page)]) {
         await expect(button).toBeEnabled();
         await expect(button).not.toHaveAttribute("aria-busy", "true");
@@ -716,7 +719,7 @@ test("native file chooser: Upload Photo/Choose Another work, reset the input, an
     const src = await expectPreview(page, replacement);
     await releaseRead(page);
     await expectStablePreview(page, src);
-    await expect(picker(page)).toHaveValue("v2");
+    await expectNoModelSelector(page);
     await chooseFile(page, chooseAnother, replacement);
     const secondSrc = await expectPreview(page, replacement);
     expect(secondSrc).not.toBe(src);
@@ -758,67 +761,52 @@ test("preview URL ownership: replacement, close and same-document Dashboard unmo
     expect(predictionRequests).toHaveLength(0);
 });
 
-for (const model of ["v1", "v2"]) {
-    test(`mocked prediction: Analyze sends the clipboard image only to the unchanged ${model.toUpperCase()} POST path`, async ({
-        page,
-        predictionRequests,
-    }) => {
-        const image = await canvasImage(page);
-        await mockRead(page, { items: [clipboardItem(image)] });
-        await dashboardPaste(page).click();
-        const src = await expectPreview(page, image);
-        await expect(picker(page)).toHaveValue("v1");
-        if (model === "v2") await selectV2(page);
-        expect(predictionRequests).toHaveLength(0);
-        const expectedPath =
-            model === "v2"
-                ? "/Agri_Dr/api/disease/v2/predict"
-                : "/disease/predict";
-        const requestPromise = page.waitForRequest(
-            (request) =>
-                new URL(request.url()).pathname === expectedPath &&
-                request.method() === "POST",
-        );
-        await dialog(page)
-            .getByRole("button", { name: "Analyze", exact: true })
-            .click();
-        const request = await requestPromise;
-        expect(request.headers()["content-type"]).toContain(
-            "multipart/form-data",
-        );
-        const body = request.postDataBuffer();
-        expect(body).not.toBeNull();
-        expect(body.toString("latin1")).toContain('name="file"; filename="');
-        expect(body.toString("latin1")).toContain("Content-Type: image/png");
-        expect(body.includes(image.buffer)).toBe(true);
-        await expect(page.locator(".camodal__analysis")).toContainText(
-            "Uncertain prediction",
-        );
-        await expect(
-            page
-                .locator(".camodal__analysis")
-                .getByText("40%", { exact: true }),
-        ).toBeVisible();
-        if (model === "v2")
-            await expect(
-                page.getByText("Model version: " + READY_STATUS.model_version, {
-                    exact: true,
-                }),
-            ).toBeVisible();
-        expect(predictionRequests).toHaveLength(1);
-        expect(new URL(predictionRequests[0].url()).pathname).toBe(
-            expectedPath,
-        );
-        await expect(page.locator(".camodal__thumb")).toHaveAttribute(
-            "src",
-            src,
-        );
-        await page.locator(".camodal__close").click();
-        await expectPreview(page, image);
-        await expect(picker(page)).toHaveValue(model);
-        expect(predictionRequests).toHaveLength(1);
-    });
-}
+test("mocked prediction: Analyze sends the clipboard image only to the warmstart POST path", async ({
+    page,
+    predictionRequests,
+}) => {
+    const image = await canvasImage(page);
+    await mockRead(page, { items: [clipboardItem(image)] });
+    await dashboardPaste(page).click();
+    const src = await expectPreview(page, image);
+    await expectNoModelSelector(page);
+    expect(predictionRequests).toHaveLength(0);
+    const expectedPath = "/Agri_Dr/api/disease/v2/predict";
+    const requestPromise = page.waitForRequest(
+        (request) =>
+            new URL(request.url()).pathname === expectedPath &&
+            request.method() === "POST",
+    );
+    await dialog(page)
+        .getByRole("button", { name: "Analyze", exact: true })
+        .click();
+    const request = await requestPromise;
+    expect(request.headers()["content-type"]).toContain("multipart/form-data");
+    const body = request.postDataBuffer();
+    expect(body).not.toBeNull();
+    expect(body.toString("latin1")).toContain('name="file"; filename="');
+    expect(body.toString("latin1")).toContain("Content-Type: image/png");
+    expect(body.includes(image.buffer)).toBe(true);
+    await expect(page.locator(".camodal__analysis")).toContainText(
+        "Uncertain prediction",
+    );
+    await expect(
+        page.getByText("Model version: " + READY_STATUS.model_version, {
+            exact: true,
+        }),
+    ).toBeVisible();
+    expect(predictionRequests).toHaveLength(1);
+    expect(new URL(predictionRequests[0].url()).pathname).toBe(expectedPath);
+    expect(
+        predictionRequests.some(
+            (item) => new URL(item.url()).pathname === "/disease/predict",
+        ),
+    ).toBe(false);
+    await expect(page.locator(".camodal__thumb")).toHaveAttribute("src", src);
+    await page.locator(".camodal__close").click();
+    await expectPreview(page, image);
+    expect(predictionRequests).toHaveLength(1);
+});
 
 test("native clipboard (capability-dependent): real write/read, trusted image shortcut, and ordinary input text paste", async ({
     page,
@@ -933,7 +921,7 @@ test("native clipboard (capability-dependent): real write/read, trusted image sh
     await page.keyboard.press(PASTE_SHORTCUT);
     await expect(input).toHaveValue("Keep native text");
     await expect(photo(page)).toHaveAttribute("src", src);
-    await expect(picker(page)).toHaveValue("v2");
+    await expectNoModelSelector(page);
     await expect(
         dialog(page).getByRole("status").filter({ hasText: MESSAGES.empty }),
     ).toHaveCount(0);
@@ -996,12 +984,12 @@ test.describe("native Chromium fake-camera regression", () => {
             }
         }
         await expect.poll(() => revoked(page, firstSrc)).toBe(1);
-        await expect(picker(page)).toHaveValue("v2");
+        await expectNoModelSelector(page);
         const image = await canvasImage(page);
         await mockRead(page, { items: [clipboardItem(image)] });
         await modalPaste(page).click();
         await expectPreview(page, image);
-        await expect(picker(page)).toHaveValue("v2");
+        await expectNoModelSelector(page);
         expect(predictionRequests).toHaveLength(0);
     });
     test("voice Take Photo cancels a pending paste before opening the camera", async ({
@@ -1077,12 +1065,8 @@ for (const width of [320, 375, 768, 1280]) {
             await expect(
                 page.locator(".camodal__preview-buttons button"),
             ).toHaveText(["Choose Another", "Paste", "Analyze"]);
-            await expect(picker(page).locator("option")).toHaveText([
-                "Existing Model (6 Classes)",
-                "Advanced Model (15 Classes)",
-                "Browser Model (15 Classes)",
-            ]);
-            await expect(picker(page)).toHaveValue("v1");
+            await expectNoModelSelector(page);
+            await expectNoModelSelector(page);
             const layout = await page
                 .locator(".camodal")
                 .evaluate(async (modal) => {
@@ -1121,9 +1105,6 @@ for (const width of [320, 375, 768, 1280]) {
                         image,
                         strip: box(strip),
                         buttons: buttons.map(box),
-                        picker: box(
-                            modal.querySelector(".camodal__model-picker"),
-                        ),
                         noHorizontalOverflow:
                             modal.scrollWidth <= modal.clientWidth + 1 &&
                             strip.scrollWidth <= strip.clientWidth + 1 &&
@@ -1143,9 +1124,6 @@ for (const width of [320, 375, 768, 1280]) {
             expect(layout.panel.right).toBeLessThanOrEqual(width + 1);
             expect(layout.panel.top).toBeGreaterThanOrEqual(0);
             expect(layout.panel.bottom).toBeLessThanOrEqual(721);
-            expect(layout.picker.bottom).toBeLessThanOrEqual(
-                layout.strip.top + 2,
-            );
             const mobile = width <= 600;
             const preferredRatio = mobile ? 3 / 4 : 4 / 3;
             expect(layout.frameAspectRatio).toBe(mobile ? "3 / 4" : "4 / 3");

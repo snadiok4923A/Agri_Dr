@@ -73,10 +73,6 @@ export default function CameraModal({
     onPaste,
     clipboardBusy = false,
     clipboardMessage = "",
-    diseaseModel = "v1",
-    advancedAvailable = false,
-    browserAvailable = false,
-    onDiseaseModelChange,
 }) {
     const { t } = useLanguage();
 
@@ -214,13 +210,13 @@ export default function CameraModal({
         (async () => {
             let result;
             try {
-                result = await analyzeCropImage(photo?.file, diseaseModel);
+                result = await analyzeCropImage(photo?.file);
             } catch (error) {
                 console.error("[crop-analysis] failed", error);
                 result = { status: "error", reason: "analysis-failed" };
             } finally {
                 console.info(
-                    `[crop-analysis] model=${diseaseModel} settled in ${Math.round(performance.now() - started)}ms`,
+                    `[crop-analysis] settled in ${Math.round(performance.now() - started)}ms`,
                 );
             }
             if (!alive || analysisReqRef.current !== req) return;
@@ -233,7 +229,7 @@ export default function CameraModal({
         return () => {
             alive = false;
         };
-    }, [open, flow, photo?.file, diseaseModel]);
+    }, [open, flow, photo?.file]);
 
     /* Window-level: Escape closes any stage; page scroll locked while open */
     useEffect(() => {
@@ -409,33 +405,6 @@ export default function CameraModal({
                             />
                         </div>
                         <div className="camodal__actions">
-                            <label className="camodal__model-picker">
-                                <span>Analysis model</span>
-                                <select
-                                    value={diseaseModel}
-                                    onChange={(event) =>
-                                        onDiseaseModelChange?.(
-                                            event.target.value,
-                                        )
-                                    }
-                                >
-                                    <option value="v1">
-                                        Existing Model (6 Classes)
-                                    </option>
-                                    <option
-                                        value="v2"
-                                        disabled={!advancedAvailable}
-                                    >
-                                        Advanced Model (15 Classes)
-                                    </option>
-                                    <option
-                                        value="browser-v2"
-                                        disabled={!browserAvailable}
-                                    >
-                                        Browser Model (15 Classes)
-                                    </option>
-                                </select>
-                            </label>
                             <div className="camodal__preview-buttons">
                                 <button
                                     type="button"
@@ -558,12 +527,6 @@ export default function CameraModal({
                                                 "_",
                                                 " ",
                                             )}
-                                    </span>
-                                )}
-                                {typeof analysis.confidence === "number" && (
-                                    <span className="camodal__status">
-                                        <span className="camodal__status-dot" />
-                                        {Math.round(analysis.confidence * 100)}%
                                     </span>
                                 )}
                                 {analysis.model_version && (

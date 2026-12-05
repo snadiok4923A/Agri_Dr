@@ -209,26 +209,6 @@
     }
 }
 
-.camodal__model-picker {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    width: 100%;
-    color: var(--text-muted);
-    font-size: 12px;
-    font-weight: 700;
-}
-
-.camodal__model-picker select {
-    width: 100%;
-    padding: 9px 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--bg-elevated);
-    color: var(--text-primary);
-    font: inherit;
-}
-
 /* ==================== Analysis window ==================== */
 .camodal__analysis {
     display: flex;
@@ -264,7 +244,7 @@
     padding: 0 6px;
 }
 
-/* Subtle status pill ("Model not connected" / future confidence) */
+/* Subtle status pill ("Model not connected" / analysis states) */
 .camodal__status {
     display: inline-flex;
     align-items: center;

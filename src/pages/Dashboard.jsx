@@ -39,7 +39,6 @@ import { useWeather } from "../hooks/useWeather";
 import { useOnboarding } from "../hooks/useOnboarding";
 import { useAuth } from "../hooks/useAuth";
 import { profileNameKeyFor, lsGet } from "../lib/profileStore";
-import { getDiseaseV2Status } from "../services/cropAnalysisService";
 import { computeFarmFinance, toAcres } from "../lib/financeCalc";
 import {
     FARM_RING_CIRCUMFERENCE,
@@ -361,9 +360,6 @@ export default function Dashboard() {
        pattern, so the registration never captures stale state). */
     const [diagFlow, setDiagFlow] = useState("closed"); // closed | camera | photo-preview | analysis
     const [diagPhoto, setDiagPhoto] = useState(null); // { file, url, source }
-    const [diseaseModel, setDiseaseModel] = useState("v1");
-    const [v2Available, setV2Available] = useState(false);
-    const [browserModelAvailable, setBrowserModelAvailable] = useState(false);
     const uploadInputRef = useRef(null);
     const diagPhotoUrlRef = useRef(null);
     const diagFlowRef = useRef("closed");
@@ -379,56 +375,6 @@ export default function Dashboard() {
                   CLIPBOARD_ERROR_KEYS["clipboard-read-failed"],
           )
         : "";
-
-    /* V2 availability is re-sampled every time the analysis model picker is
-       about to be shown. Sampling once at mount latched a transient failure —
-       the local backend starting after the page loaded, or the hosted API
-       waking from a cold start — for the rest of the session, which left
-       Advanced Model permanently unselectable while Browser Model, whose
-       status comes from local files, stayed available. */
-    const [v2StatusCheck, setV2StatusCheck] = useState(0);
-
-    useEffect(() => {
-        let alive = true;
-        getDiseaseV2Status().then((status) => {
-            if (!alive) return;
-            setV2Available(status.available === true && status.classes === 15);
-        });
-        return () => {
-            alive = false;
-        };
-    }, [v2StatusCheck]);
-
-    useEffect(() => {
-        if (diagFlow === "photo-preview") setV2StatusCheck((check) => check + 1);
-    }, [diagFlow]);
-
-    useEffect(() => {
-        let alive = true;
-        import("../services/browserDiseaseService.js")
-            .then(({ getBrowserDiseaseStatus }) => getBrowserDiseaseStatus())
-            .then((status) => {
-                if (alive)
-                    setBrowserModelAvailable(
-                        status.available === true && status.classes === 15,
-                    );
-            })
-            .catch(() => {
-                if (alive) setBrowserModelAvailable(false);
-            });
-        return () => {
-            alive = false;
-        };
-    }, []);
-
-    useEffect(() => {
-        if (
-            (!v2Available && diseaseModel === "v2") ||
-            (!browserModelAvailable && diseaseModel === "browser-v2")
-        ) {
-            setDiseaseModel("v1");
-        }
-    }, [diseaseModel, v2Available, browserModelAvailable]);
 
     /* §25: release the object URL of the current preview photo. */
     const releaseDiagPhoto = useCallback(() => {
@@ -951,10 +897,6 @@ export default function Dashboard() {
                 open={diagFlow !== "closed"}
                 flow={diagFlow}
                 photo={diagPhoto}
-                diseaseModel={diseaseModel}
-                advancedAvailable={v2Available}
-                browserAvailable={browserModelAvailable}
-                onDiseaseModelChange={setDiseaseModel}
                 onClose={closeDiagFlow}
                 onCapture={(file) => handleSelectedImage(file, "camera")}
                 onRetake={openDiagCamera}

@@ -18,8 +18,10 @@ from PIL import Image
 
 from app import disease_v2_service, main
 from app.disease_v2_service import (
-    DiseaseV2ModelUnavailableError,
+    EXPECTED_ONNX_SHA256,
     MODEL_DIR_ENV,
+    MODEL_VERSION,
+    DiseaseV2ModelUnavailableError,
     _read_metadata,
     load_model,
     reset_cache,
@@ -31,7 +33,9 @@ client = TestClient(app)
 TEST_IMAGE = Path(__file__).parents[2] / "public" / "Disease" / "Leaf Blast.jpg"
 MODEL_DIR = disease_v2_service.DEFAULT_MODEL_DIR
 HAS_MODEL = bool(list(MODEL_DIR.glob("*.onnx"))) and (MODEL_DIR / "model_metadata.json").is_file()
-requires_model = pytest.mark.skipif(not HAS_MODEL, reason="Experiment A ONNX artifact not exported")
+requires_model = pytest.mark.skipif(
+    not HAS_MODEL, reason="Warmstart ONNX artifact is not present"
+)
 
 PRODUCTION_ARTIFACTS = (
     Path(__file__).parents[1] / "models" / "rice_disease_model.onnx",
@@ -74,19 +78,20 @@ def _snapshot(paths) -> dict[str, tuple[int, int]]:
 
 
 @requires_model
-def test_v2_status_reports_the_experiment_a_model() -> None:
+def test_v2_status_reports_the_single_warmstart_model() -> None:
     response = client.get("/disease/v2/status")
     body = response.json()
 
     assert response.status_code == 200
     assert body["available"] is True
     assert body["classes"] == 15
-    assert body["model_version"] == "rice-disease-15class-v3-exp20"
+    assert body["model_version"] == MODEL_VERSION
+    assert body["model_version"] != "rice-disease-15class-v3-exp20"
     assert body["model_version"] != "rice-disease-15class-v2"
     assert body["production"] is False
     assert body["threshold"] == 0.6
     # Folder name only: never an absolute server path.
-    assert body["model_dir"] == "rice-disease-15class-v3-exp20"
+    assert body["model_dir"] == MODEL_VERSION
     assert ":" not in body["model_dir"] and "\\" not in body["model_dir"]
 
 
@@ -120,7 +125,7 @@ def test_v2_prediction_matches_the_response_schema() -> None:
     assert 0 <= body["confidence"] <= 1
     assert body["classes_total"] == 15
     assert body["threshold"] == 0.6
-    assert body["model_version"] == "rice-disease-15class-v3-exp20"
+    assert body["model_version"] == MODEL_VERSION
     assert len(body["top_predictions"]) == 3
 
     taxonomy_ids = set(disease_v2_service.taxonomy.CLASS_IDS)
@@ -213,7 +218,7 @@ def test_v2_prediction_keeps_uncertain_results_explicit(monkeypatch: pytest.Monk
                 }
             ],
             "message": "The result is uncertain.",
-            "model_version": "rice-disease-15class-v3-exp20",
+            "model_version": MODEL_VERSION,
             "classes_total": 15,
             "threshold": 0.6,
             "disclaimer": "Experimental model.",
@@ -249,10 +254,58 @@ def test_v2_refuses_the_older_15_class_development_model(monkeypatch: pytest.Mon
     assert body["model_version"] is None
 
 
+def test_v2_refuses_the_v3_exp20_checkpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The older 15-class checkpoint must never be served as warmstart."""
+
+    older = MODEL_DIR.parent / "rice-disease-15class-v3-exp20"
+    if not older.is_dir():
+        pytest.skip("v3-exp20 research checkpoint is not present")
+
+    monkeypatch.setenv(MODEL_DIR_ENV, str(older))
+    reset_cache()
+
+    with pytest.raises(DiseaseV2ModelUnavailableError, match="expected"):
+        load_model()
+
+    body = client.get("/disease/v2/status").json()
+    assert body["available"] is False
+    assert body["model_version"] is None
+
+
+def test_v2_refuses_onnx_weights_that_do_not_match_the_browser_manifest(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    if not (MODEL_DIR / "model_metadata.json").is_file():
+        pytest.skip("Warmstart metadata is not present")
+
+    (tmp_path / "model_metadata.json").write_bytes(
+        (MODEL_DIR / "model_metadata.json").read_bytes()
+    )
+    (tmp_path / "rice_disease_15class.onnx").write_bytes(b"not the pinned weights")
+    monkeypatch.setenv(MODEL_DIR_ENV, str(tmp_path))
+    reset_cache()
+
+    with pytest.raises(DiseaseV2ModelUnavailableError, match="pinned warmstart"):
+        load_model()
+
+
+@requires_model
+def test_pinned_weights_match_the_browser_manifest_hash() -> None:
+    import hashlib
+
+    onnx = next(MODEL_DIR.glob("*.onnx"))
+    assert hashlib.sha256(onnx.read_bytes()).hexdigest() == EXPECTED_ONNX_SHA256
+
+
 def test_metadata_class_order_mismatch_is_refused(tmp_path: Path) -> None:
     metadata_path = tmp_path / "model_metadata.json"
     metadata_path.write_text(
-        json.dumps({"model_version": "x", "class_order": ["brown_spot", "leaf_blast"]}),
+        json.dumps(
+            {
+                "model_version": MODEL_VERSION,
+                "class_order": ["brown_spot", "leaf_blast"],
+            }
+        ),
         encoding="utf-8",
     )
 
@@ -276,7 +329,7 @@ def test_metadata_class_count_mismatch_is_refused(tmp_path: Path) -> None:
     metadata_path.write_text(
         json.dumps(
             {
-                "model_version": "x",
+                "model_version": MODEL_VERSION,
                 "num_classes": 6,
                 "class_order": list(disease_v2_service.taxonomy.CLASS_IDS),
             }

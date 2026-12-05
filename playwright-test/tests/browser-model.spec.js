@@ -54,9 +54,10 @@ const CLASS_ROWS = [
 const LOGIT_RTOL = 6e-5;
 const LOGIT_SCALE_FLOOR = 1;
 const PROBABILITY_ATOL = 1e-4;
-const picker = (page) => page.getByRole("combobox", { name: "Analysis model" });
-const browserOption = (page) =>
-    picker(page).locator('option[value="browser-v2"]');
+const picker = (page) =>
+    page.getByRole("combobox", { name: "Analysis model" });
+const expectNoModelSelector = async (page) =>
+    expect(await picker(page).count()).toBe(0);
 const weightGets = (traffic) =>
     traffic.requests.filter(
         ({ url, method }) =>
@@ -245,7 +246,7 @@ async function uploadPreview(page) {
     await page
         .locator('input[type="file"][accept="image/*"]')
         .setInputFiles(await canvasPng(page));
-    await expect(picker(page)).toBeVisible();
+    await expectNoModelSelector(page);
     await expect(page.locator(".camodal__photo")).toHaveJSProperty(
         "naturalWidth",
         320,
@@ -257,9 +258,8 @@ async function uploadPreview(page) {
 }
 
 async function selectBrowser(page) {
-    await expect(browserOption(page)).toHaveJSProperty("disabled", false);
-    await picker(page).selectOption("browser-v2");
-    await expect(picker(page)).toHaveValue("browser-v2");
+    // The browser path is the hosted default; there is no model selector.
+    await expectNoModelSelector(page);
 }
 
 const wasmCalls = (page) =>
@@ -274,14 +274,11 @@ async function expectUiPrediction(page) {
     ).toBeVisible({ timeout: 90_000 });
     await expect(body).toContainText("Development model:");
     await expect(body).toContainText("It is not a confirmed diagnosis.");
-    const status = body.locator(".camodal__status");
-    await expect(status).toHaveText(/^\s*\d{1,3}%\s*$/);
-    const percentage = Number(
-        (await status.innerText()).trim().replace("%", ""),
-    );
-    expect(Number.isFinite(percentage)).toBe(true);
-    expect(percentage).toBeGreaterThanOrEqual(0);
-    expect(percentage).toBeLessThanOrEqual(100);
+    // Confidence is no longer shown in the Crop Analysis UI: no percentage
+    // badge or numeric score may appear, even though the model still
+    // computes and gates on it.
+    await expect(body).not.toContainText(/\d+%/);
+    await expect(body.locator(".camodal__status")).toHaveCount(0);
     if (await body.locator(".camodal__uncertain-warning").count()) {
         await expect(body.locator(".camodal__analysis-disease")).toHaveCount(0);
         const possible = body
@@ -572,59 +569,26 @@ test("production publishes exactly the pinned ONNX, manifest, metadata, taxonomy
     });
 });
 
-test("Dashboard preflight keeps V1 default and API V2 disabled without loading weights or WASM", async ({
+test("Dashboard opens crop analysis without a model selector and loads no weights before Analyze", async ({
     page,
     modelTraffic,
 }) => {
-    // Readiness is metadata-only: no HEAD probe and no ONNX download.
     await dashboard(page);
-    expect(weightGets(modelTraffic)).toHaveLength(0);
-    expect(
-        inferenceRequests(modelTraffic).filter(
-            ({ method }) => method !== "HEAD",
-        ),
-    ).toEqual([]);
     await uploadPreview(page);
-    await expect(picker(page)).toHaveValue("v1");
-    await expect(picker(page).locator("option")).toHaveText([
-        "Existing Model (6 Classes)",
-        "Advanced Model (15 Classes)",
-        "Browser Model (15 Classes)",
-    ]);
-    await expect(picker(page).locator('option[value="v2"]')).toHaveJSProperty(
-        "disabled",
-        true,
-    );
-    await selectBrowser(page);
-    const preflight = modelTraffic.requests.filter(({ url }) =>
-        new URL(url).pathname.startsWith(MODEL_BASE),
-    );
+    await expectNoModelSelector(page);
     expect(
-        preflight
-            .filter(({ method }) => method === "GET")
-            .map(({ url }) => new URL(url).pathname.split("/").pop())
-            .sort(),
-    ).toEqual([
-        "class_mapping.json",
-        "manifest.json",
-        "model_metadata.json",
-        "onnx_parity.json",
-    ]);
-    expect(preflight.filter(({ method }) => method === "HEAD")).toHaveLength(0);
-    expect(weightGets(modelTraffic)).toHaveLength(0);
-    expect(
-        inferenceRequests(modelTraffic).filter(
-            ({ method }) => method !== "HEAD",
+        modelTraffic.requests.filter(({ url }) =>
+            new URL(url).pathname.startsWith(MODEL_BASE),
         ),
     ).toEqual([]);
+    expect(weightGets(modelTraffic)).toHaveLength(0);
+    expect(inferenceRequests(modelTraffic)).toEqual([]);
     expect(
         Object.values(await wasmCalls(page)).every((count) => count === 0),
     ).toBe(true);
-    await picker(page).selectOption("v1");
-    await expect(picker(page)).toHaveValue("v1");
 });
 
-test("Git-normalized LF sidecars, as served by GitHub Pages, keep Browser Model enabled", async ({
+test("Git-normalized LF sidecars, as served by GitHub Pages, are accepted by the browser model", async ({
     page,
 }) => {
     for (const name of [
@@ -652,9 +616,9 @@ test("Git-normalized LF sidecars, as served by GitHub Pages, keep Browser Model 
     }
     await dashboard(page);
     await uploadPreview(page);
-    await expect(browserOption(page)).toHaveJSProperty("disabled", false);
-    await picker(page).selectOption("browser-v2");
-    await expect(picker(page)).toHaveValue("browser-v2");
+    await expectNoModelSelector(page);
+    await page.getByRole("button", { name: "Analyze", exact: true }).click();
+    await expectUiPrediction(page);
 });
 
 test("production Analyze uses uploaded and pasted PNGs with local WASM, reusing the model/runtime", async ({
@@ -689,7 +653,7 @@ test("production Analyze uses uploaded and pasted PNGs with local WASM, reusing 
     ).toBeGreaterThan(0);
     const firstRequests = [...inferenceRequests(modelTraffic)];
     await page.locator(".camodal__close").click();
-    await expect(picker(page)).toHaveValue("browser-v2");
+    await expectNoModelSelector(page);
     await expect(page.locator(".camodal__photo")).toHaveAttribute(
         "src",
         previewUrl,
@@ -711,7 +675,7 @@ test("production Analyze uses uploaded and pasted PNGs with local WASM, reusing 
         "naturalWidth",
         320,
     );
-    await expect(picker(page)).toHaveValue("browser-v2");
+    await expectNoModelSelector(page);
     await expect(page.locator(".camodal__analysis-body")).toHaveCount(0);
     expect(inferenceRequests(modelTraffic)).toEqual(firstRequests);
     await page.getByRole("button", { name: "Analyze", exact: true }).click();
@@ -758,10 +722,10 @@ test("a same-length corrupt ONNX fails closed before runtime initialization and 
         Object.values(await wasmCalls(page)).every((count) => count === 0),
     ).toBe(true);
     await page.locator(".camodal__close").click();
-    await expect(picker(page)).toHaveValue("browser-v2");
+    await expectNoModelSelector(page);
 });
 
-test("a damaged taxonomy sidecar disables Browser Model and retains the existing six-class default", async ({
+test("a damaged taxonomy sidecar fails closed on Analyze without an API fallback", async ({
     page,
     modelTraffic,
 }) => {
@@ -780,23 +744,13 @@ test("a damaged taxonomy sidecar disables Browser Model and retains the existing
             await route.fulfill({ response, body: bytes });
         },
     );
-    const sidecarPromise = page.waitForResponse(
-        (response) =>
-            new URL(response.url()).pathname ===
-            MODEL_BASE + "class_mapping.json",
-    );
     await dashboard(page);
-    await (await sidecarPromise).finished();
     await uploadPreview(page);
-    await expect(browserOption(page)).toHaveJSProperty("disabled", true);
-    await expect(picker(page)).toHaveValue("v1");
-    await expect(picker(page).locator('option[value="v1"]')).toHaveJSProperty(
-        "disabled",
-        false,
-    );
-    await expect(picker(page).locator('option[value="v2"]')).toHaveJSProperty(
-        "disabled",
-        true,
+    await expectNoModelSelector(page);
+    await page.getByRole("button", { name: "Analyze", exact: true }).click();
+    await expectUiFailure(
+        page,
+        "Browser model asset class_mapping.json failed its size or SHA-256 check.",
     );
     expect(corruptions).toBe(1);
     expect(
@@ -834,7 +788,7 @@ test("a stalled ONNX download ends Analyze with a timeout error and the next att
     ).toEqual([]);
     await page.unroute("**" + MODEL_BASE + MODEL);
     await page.locator(".camodal__close").click();
-    await expect(picker(page)).toHaveValue("browser-v2");
+    await expectNoModelSelector(page);
     await page.getByRole("button", { name: "Analyze", exact: true }).click();
     await expectUiPrediction(page);
 });
@@ -853,8 +807,7 @@ test("an undecodable PNG ends Analyze with the image error instead of loading fo
             Buffer.from("truncated png payload that cannot be decoded"),
         ]),
     });
-    await expect(picker(page)).toBeVisible();
-    await selectBrowser(page);
+    await expectNoModelSelector(page);
     await page.getByRole("button", { name: "Analyze", exact: true }).click();
     const body = page.locator(".camodal__analysis-body");
     await expect(body).toContainText(
@@ -889,7 +842,7 @@ test("an unsupported WASM environment reports an Analyze-time error without swit
     );
     expect(weightGets(modelTraffic)).toHaveLength(1);
     await page.locator(".camodal__close").click();
-    await expect(picker(page)).toHaveValue("browser-v2");
+    await expectNoModelSelector(page);
 });
 
 test("real browser WASM matches CPU logits, softmax, gates and top-three taxonomy for all 15 identical tensors", async ({
@@ -1093,20 +1046,15 @@ test("real browser WASM matches CPU logits, softmax, gates and top-three taxonom
 });
 
 for (const width of [375, 768, 1280]) {
-    test(`Browser Model remains selectable without horizontal overflow at ${width}px`, async ({
+    test(`Crop analysis controls fit without horizontal overflow at ${width}px`, async ({
         page,
         modelTraffic,
     }) => {
         await page.setViewportSize({ width, height: 900 });
         await dashboard(page);
         await uploadPreview(page);
-        await expect(picker(page)).toHaveValue("v1");
-        await selectBrowser(page);
-        await expect(picker(page).locator("option:checked")).toHaveText(
-            "Browser Model (15 Classes)",
-        );
+        await expectNoModelSelector(page);
         const controls = [
-            picker(page),
             page.getByRole("button", { name: "Analyze", exact: true }),
             page
                 .getByRole("dialog", { name: "Crop Diagnosis" })
