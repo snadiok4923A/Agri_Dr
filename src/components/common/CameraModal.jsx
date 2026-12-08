@@ -510,6 +510,35 @@ export default function CameraModal({
                                     disease model.
                                 </span>
                             </div>
+                        ) : /* KRISIVEDA_V3_RESULT_UI_BEGIN */
+                          analysis?.model_version === "rice-disease-v3-large-320-experimental" &&
+                          ["ok", "uncertain"].includes(analysis?.status) &&
+                          Array.isArray(analysis.top_predictions) &&
+                          analysis.top_predictions.length > 0 ? (
+                            <div className="camodal__analysis-body camodal__v3-results">
+                                {(!Number.isFinite(analysis.top_predictions[0]?.confidence) ||
+                                    analysis.top_predictions[0].confidence < 0.8) && (
+                                    <div className="camodal__v3-warning" role="status">
+                                        <AlertTriangle size={16} aria-hidden="true" />
+                                        <span>Not certain yet. Try a clearer photo.</span>
+                                    </div>
+                                )}
+                                <div className="camodal__v3-heading">Possible matches</div>
+                                <ul className="camodal__v3-matches" aria-label="Possible matches, in order of model score">
+                                    {analysis.top_predictions.slice(0, 3).map((prediction, index) => (
+                                        <li className={`camodal__v3-match camodal__v3-match--${["primary", "secondary", "tertiary"][index]}`} key={prediction.class_id || index}>
+                                            <div className="camodal__v3-match-content">
+                                                {index === 0 && <span className="camodal__v3-match-label">Most likely match</span>}
+                                                <span className="camodal__v3-name">
+                                                    {prediction.display_name ||
+                                                        String(prediction.disease || prediction.class_id || "Unknown").replaceAll("_", " ")}
+                                                </span>
+                                            </div>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                        /* KRISIVEDA_V3_RESULT_UI_END */
                         ) : analysis?.status === "ok" ||
                           analysis?.status === "uncertain" ? (
                             <div className="camodal__analysis-body">

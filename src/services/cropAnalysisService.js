@@ -202,6 +202,44 @@ function browserFailed(result) {
 export async function analyzeCropImage(file) {
     const invalidReason = validateCropImageFile(file);
     if (invalidReason) return { status: "error", reason: invalidReason };
+    // KRISIVEDA_V3_BROWSER_STAGE_BEGIN
+    // Production and browser preview always use the frozen V3 ONNX.
+    // The explicitly enabled localhost Python path stays available for comparison.
+    if (import.meta.env.PROD || import.meta.env.VITE_KRISIVEDA_BROWSER_V3_TEST === "1" ||
+        import.meta.env.VITE_KRISIVEDA_LOCAL_V3 !== "1" ||
+        !["localhost", "127.0.0.1"].includes(window.location.hostname)) {
+        try {
+            const { analyzeV3BrowserStage } = await import("./v3BrowserStage.js");
+            return await analyzeV3BrowserStage(file);
+        } catch (error) {
+            console.error("V3 browser stage failed", error);
+            return { status: "error", reason: "browser-v3-stage-failed", message: "Browser V3 could not run. Please retry." };
+        }
+    }
+    // KRISIVEDA_V3_BROWSER_STAGE_END
+    // KRISIVEDA_V3_LOCAL_TEST_BEGIN
+    if (import.meta.env.DEV && import.meta.env.VITE_KRISIVEDA_LOCAL_V3 === "1" &&
+        ["localhost", "127.0.0.1"].includes(window.location.hostname)) {
+        const form = new FormData();
+        form.append("file", file);
+        try {
+            const response = await fetchWithTimeout(
+                "http://127.0.0.1:8001/disease/v3/predict",
+                { method: "POST", body: form }, 60000,
+            );
+            if (!response.ok) return { status: "error", reason: `api-${response.status}` };
+            const result = await response.json();
+            if (!isPrediction(result) || result.model_version !== "rice-disease-v3-large-320-experimental" || result.classes_total !== 23) {
+                return { status: "error", reason: "model-mismatch" };
+            }
+            return result;
+        } catch (error) {
+            // No fallback to Warmstart in explicit V3 mode.
+            return { status: "error", reason: error?.name === "AbortError" ? "timeout" : "v3-local-unavailable" };
+        }
+    }
+    // KRISIVEDA_V3_LOCAL_TEST_END
+
 
     if (import.meta.env.DEV) {
         // Localhost: use the verified local backend when it serves warmstart;

@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "model_version": "rice-disease-v3-large-320-experimental",
+  "checkpoint_sha256": "b00dc2212343bf2cbb59132c13e6f58e3176dfd52043c09da50a7ff80cfb519d",
+  "num_classes": 23,
+  "warning_threshold_ui": 0.8,
+  "files": {
+    "model.onnx": {
+      "bytes": 16915981,
+      "sha256": "edf0107f69487907c49d3f7fbd28cb1e18cfe41522e23ebaf79ae35fc6b0f361"
+    },
+    "model_metadata.json": {
+      "bytes": 4385,
+      "sha256": "4f558eb847b5c9c4040d0c3e2d5f3ed06cf813dc8366bf40d250b3af2c763091"
+    },
+    "onnx_parity.json": {
+      "bytes": 374,
+      "sha256": "6d7eca40333ad33c61603a87598df32703716072b40962345966758180de68e0"
+    }
+  }
+}

@@ -559,3 +559,59 @@
     border-color: rgba(41, 38, 31, 0.14);
     color: var(--text-primary);
 }
+
+/* KRISIVEDA_V3_RESULT_UI_BEGIN */
+.camodal__analysis-body.camodal__v3-results {
+    width: 100%; min-width: 0; gap: 12px;
+    text-align: center; align-items: stretch;
+}
+.camodal__v3-heading {
+    color: var(--text-secondary); font-size: 12px;
+    font-weight: 600; letter-spacing: .025em;
+    text-align: center;
+}
+.camodal__v3-matches {
+    display: grid; gap: 8px; width: 100%;
+    padding: 0; margin: 0; list-style: none;
+}
+.camodal__v3-match {
+    box-sizing: border-box; display: grid; place-items: center;
+    min-height: 59px; padding: 11px 14px;
+    border: 1px solid var(--border); border-radius: 13px;
+    background: var(--bg-hover); color: var(--text-primary);
+    text-align: center;
+}
+.camodal__v3-match--primary {
+    border-color: color-mix(in srgb, var(--leaf, #6fcf8e) 38%, var(--border));
+    background: var(--bg-hover);
+    background: linear-gradient(180deg,
+        color-mix(in srgb, var(--leaf, #6fcf8e) 8%, var(--bg-hover)),
+        var(--bg-hover));
+}
+.camodal__v3-match--secondary {
+    border-color: color-mix(in srgb, var(--leaf, #6fcf8e) 12%, var(--border));
+}
+.camodal__v3-match--tertiary { border-color: var(--border); }
+.camodal__v3-match-content {
+    min-width: 0; width: 100%; display: grid;
+    justify-items: center; align-content: center; gap: 3px;
+}
+.camodal__v3-match-label {
+    color: var(--leaf, #6fcf8e); font-size: 10px; line-height: 1.3;
+    font-weight: 600; letter-spacing: .035em;
+}
+.camodal__v3-name {
+    min-width: 0; max-width: 100%; color: var(--text-primary);
+    overflow-wrap: anywhere; text-align: center;
+    font-size: clamp(14px, calc(15px * var(--ts-body, 1)), 20px);
+    line-height: 1.35; font-weight: 600;
+}
+.camodal__v3-match--primary .camodal__v3-name { font-weight: 700; }
+.camodal__v3-match--secondary .camodal__v3-name { font-weight: 650; }
+.camodal__v3-warning {
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+    color: var(--warning, #e6b75e); font-size: 12px; line-height: 1.4;
+    padding: 2px; text-align: center;
+}
+.camodal__v3-warning svg { flex-shrink: 0; }
+/* KRISIVEDA_V3_RESULT_UI_END */

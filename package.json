@@ -5,8 +5,8 @@
     "type": "module",
     "scripts": {
         "dev": "vite",
-        "build": "node scripts/verify-browser-model.mjs public && vite build && node scripts/verify-browser-model.mjs dist",
-        "verify:models": "node scripts/verify-browser-model.mjs public",
+        "build": "node scripts/verify-browser-v3-model.mjs public && vite build && node scripts/verify-browser-v3-model.mjs dist",
+        "verify:models": "node scripts/verify-browser-v3-model.mjs public",
         "lint": "oxlint",
         "preview": "vite preview",
         "predeploy": "npm run build",
