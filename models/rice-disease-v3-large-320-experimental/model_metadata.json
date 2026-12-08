@@ -1,0 +1,203 @@
+{
+  "model_version": "rice-disease-v3-large-320-experimental",
+  "checkpoint_sha256": "b00dc2212343bf2cbb59132c13e6f58e3176dfd52043c09da50a7ff80cfb519d",
+  "architecture": "mobilenet_v3_large",
+  "epoch": 30,
+  "num_classes": 23,
+  "class_order": [
+    "bacterial_leaf_blight",
+    "bacterial_leaf_streak",
+    "bacterial_panicle_blight",
+    "bacterial_stripe_disease",
+    "brown_spot",
+    "dead_heart",
+    "downy_mildew",
+    "healthy_rice_leaf",
+    "hispa",
+    "leaf_blast",
+    "leaf_smut",
+    "leaf_roller",
+    "tungro",
+    "white_stem_borer",
+    "yellow_stem_borer",
+    "brown_planthopper",
+    "green_leafhopper",
+    "leaf_scald",
+    "narrow_brown_spot",
+    "neck_blast",
+    "rice_bug",
+    "sheath_blight",
+    "whorl_maggot"
+  ],
+  "image_size": 320,
+  "preprocessing": {
+    "exif_transpose": true,
+    "color_mode": "RGB",
+    "alpha_background": [
+      124,
+      116,
+      104
+    ],
+    "resize": "aspect_preserving_contain",
+    "interpolation": "Pillow bilinear",
+    "letterbox": [
+      320,
+      320
+    ],
+    "padding_rgb": [
+      124,
+      116,
+      104
+    ],
+    "scale": "pixel / 255.0",
+    "mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "std": [
+      0.229,
+      0.224,
+      0.225
+    ],
+    "layout": "NCHW",
+    "dtype": "float32"
+  },
+  "warning_threshold_ui": 0.8,
+  "confidence_calibrated": false,
+  "field_accuracy_verified": false,
+  "onnx": {
+    "sha256": "edf0107f69487907c49d3f7fbd28cb1e18cfe41522e23ebaf79ae35fc6b0f361",
+    "bytes": 16915981,
+    "opset": 17,
+    "input_name": "images",
+    "output_name": "logits",
+    "input_shape": [
+      1,
+      3,
+      320,
+      320
+    ],
+    "output_shape": [
+      1,
+      23
+    ]
+  },
+  "classes": [
+    {
+      "class_id": "bacterial_leaf_blight",
+      "display_name": "Bacterial Leaf Blight",
+      "category": "disease"
+    },
+    {
+      "class_id": "bacterial_leaf_streak",
+      "display_name": "Bacterial Leaf Streak",
+      "category": "disease"
+    },
+    {
+      "class_id": "bacterial_panicle_blight",
+      "display_name": "Bacterial Panicle Blight",
+      "category": "disease"
+    },
+    {
+      "class_id": "bacterial_stripe_disease",
+      "display_name": "Bacterial Stripe Disease",
+      "category": "disease"
+    },
+    {
+      "class_id": "brown_spot",
+      "display_name": "Brown Spot",
+      "category": "disease"
+    },
+    {
+      "class_id": "dead_heart",
+      "display_name": "Dead Heart",
+      "category": "disease"
+    },
+    {
+      "class_id": "downy_mildew",
+      "display_name": "Downy Mildew",
+      "category": "disease"
+    },
+    {
+      "class_id": "healthy_rice_leaf",
+      "display_name": "Healthy Rice Leaf",
+      "category": "healthy"
+    },
+    {
+      "class_id": "hispa",
+      "display_name": "Hispa",
+      "category": "pest"
+    },
+    {
+      "class_id": "leaf_blast",
+      "display_name": "Leaf Blast",
+      "category": "disease"
+    },
+    {
+      "class_id": "leaf_smut",
+      "display_name": "Leaf Smut",
+      "category": "disease"
+    },
+    {
+      "class_id": "leaf_roller",
+      "display_name": "Leaf Roller",
+      "category": "pest"
+    },
+    {
+      "class_id": "tungro",
+      "display_name": "Tungro",
+      "category": "disease"
+    },
+    {
+      "class_id": "white_stem_borer",
+      "display_name": "White Stem Borer",
+      "category": "pest"
+    },
+    {
+      "class_id": "yellow_stem_borer",
+      "display_name": "Yellow Stem Borer",
+      "category": "pest"
+    },
+    {
+      "class_id": "brown_planthopper",
+      "display_name": "Brown Planthopper",
+      "category": "pest"
+    },
+    {
+      "class_id": "green_leafhopper",
+      "display_name": "Green Leafhopper",
+      "category": "pest"
+    },
+    {
+      "class_id": "leaf_scald",
+      "display_name": "Leaf Scald",
+      "category": "disease"
+    },
+    {
+      "class_id": "narrow_brown_spot",
+      "display_name": "Narrow Brown Spot",
+      "category": "disease"
+    },
+    {
+      "class_id": "neck_blast",
+      "display_name": "Neck Blast",
+      "category": "disease"
+    },
+    {
+      "class_id": "rice_bug",
+      "display_name": "Rice Bug",
+      "category": "pest"
+    },
+    {
+      "class_id": "sheath_blight",
+      "display_name": "Sheath Blight",
+      "category": "disease"
+    },
+    {
+      "class_id": "whorl_maggot",
+      "display_name": "Whorl Maggot",
+      "category": "pest"
+    }
+  ]
+}

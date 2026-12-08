@@ -1,0 +1,14 @@
+{
+  "samples": 32,
+  "reference_device": "cpu",
+  "onnx_provider": "CPUExecutionProvider",
+  "max_abs_logit_difference": 4.172325134277344e-05,
+  "max_abs_probability_difference": 3.5820676952402764e-06,
+  "top1_agrees": 32,
+  "top3_set_agrees": 32,
+  "top3_order_agrees": 32,
+  "warning_agrees": 32,
+  "logit_atol": 0.0005,
+  "probability_atol": 0.0001,
+  "passed": true
+}
